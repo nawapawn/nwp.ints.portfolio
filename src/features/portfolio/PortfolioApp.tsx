@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type PointerEvent, type SyntheticEvent } from 'react';
-import { Check, ChevronLeft, ChevronRight, Download, Maximize2, Moon, Phone, Sun, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Download, Maximize2, Moon, Phone, Sun, Volume2, VolumeX, X } from 'lucide-react';
 import {
   EDUCATION,
   LOGO_GROUPS,
@@ -14,6 +14,7 @@ import {
   type ProjectItem,
 } from '@/data/portfolio';
 import { exportResumePdf } from '@/utils/pdfExport';
+import { playClickSound, playLampSound, playScrollSound, playSelectSound } from '@/utils/soundEffects';
 import { PendantLamp } from '@features/portfolio/PendantLamp';
 
 /**
@@ -49,6 +50,8 @@ export default function PortfolioApp() {
   const profileFallbackIdxRef = useRef(0);
   const [phoneCopied, setPhoneCopied] = useState(false);
   const [pdfGenerating, setPdfGenerating] = useState(false);
+  const [soundMuted, setSoundMuted] = useState(false);
+  const lastSelectedTextRef = useRef('');
 
   // Refs สำหรับจัดการแอนิเมชันและ Touch Swipe
   const isAnimatingRef = useRef(false);
@@ -68,6 +71,9 @@ export default function PortfolioApp() {
 
     const savedLang = localStorage.getItem('portfolio_lang');
     if (savedLang === 'th' || savedLang === 'en') setLang(savedLang);
+
+    const savedMuted = localStorage.getItem('portfolio_sound_muted');
+    if (savedMuted === 'true') setSoundMuted(true);
 
     const timer = window.setTimeout(() => setControlsVisible(true), 120);
     return () => window.clearTimeout(timer);
@@ -90,35 +96,22 @@ export default function PortfolioApp() {
     });
   }, []);
 
-  const playLampClickSound = useCallback((darkState: boolean) => {
-    try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(darkState ? 920 : 1280, now);
-      osc.frequency.exponentialRampToValueAtTime(180, now + 0.032);
-      gain.gain.setValueAtTime(0.16, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.036);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.04);
-    } catch {
-      // ข้ามเงียบๆ หากเบราว์เซอร์บล็อกเสียง
-    }
+  const toggleSound = useCallback(() => {
+    setSoundMuted((prev) => {
+      const next = !prev;
+      localStorage.setItem('portfolio_sound_muted', String(next));
+      if (!next) playClickSound(false);
+      return next;
+    });
   }, []);
 
   const pullLampSwitch = useCallback(() => {
     setLampPulling(false);
     requestAnimationFrame(() => setLampPulling(true));
-    playLampClickSound(isDark);
+    playLampSound(isDark, soundMuted);
     toggleTheme();
     window.setTimeout(() => setLampPulling(false), 500);
-  }, [isDark, playLampClickSound, toggleTheme]);
+  }, [isDark, soundMuted, toggleTheme]);
 
   const startLampCordDrag = useCallback(
     (e: PointerEvent<SVGGElement>) => {
@@ -191,9 +184,32 @@ export default function PortfolioApp() {
         setIsPressed(true);
       }
     };
-    const onPointerUp = () => setIsPressed(false);
+    const onPointerUp = () => {
+      setIsPressed(false);
+      // ตรวจจับการคลุมข้อความ (Text Selection) เพื่อเล่นเสียงกระดิ่งวิ้งๆ ไม่ซ้ำกัน
+      window.setTimeout(() => {
+        const selected = window.getSelection()?.toString().trim() ?? '';
+        if (selected.length > 0 && selected !== lastSelectedTextRef.current) {
+          lastSelectedTextRef.current = selected;
+          playSelectSound(soundMuted);
+        } else if (selected.length === 0) {
+          lastSelectedTextRef.current = '';
+        }
+      }, 10);
+    };
+
+    const onClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      // ไม่เล่นเสียงคลิกซ้ำกับโคมไฟ (โคมไฟมีเสียงสวิตช์เฉพาะของตัวเอง) หรือขณะคลุมข้อความ
+      if (target?.closest('.lamp-fixture-group')) return;
+      if ((window.getSelection()?.toString().trim().length ?? 0) > 0) return;
+      playClickSound(soundMuted);
+    };
 
     const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) >= 12) {
+        playScrollSound(e.deltaY > 0 ? 'down' : 'up', soundMuted);
+      }
       if (resumeModalOpen || isAnimatingRef.current || Math.abs(e.deltaY) < 24) return;
       goToStep(activeStep + (e.deltaY > 0 ? 1 : -1));
     };
@@ -238,6 +254,7 @@ export default function PortfolioApp() {
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('click', onClick);
     window.addEventListener('wheel', onWheel, { passive: true });
     window.addEventListener('touchstart', onTouchStart, { passive: true });
     window.addEventListener('touchend', onTouchEnd, { passive: true });
@@ -247,12 +264,13 @@ export default function PortfolioApp() {
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('click', onClick);
       window.removeEventListener('wheel', onWheel);
       window.removeEventListener('touchstart', onTouchStart);
       window.removeEventListener('touchend', onTouchEnd);
       window.removeEventListener('keydown', onKeydown);
     };
-  }, [activeStep, goToStep, nextProject, prevProject, resumeModalOpen]);
+  }, [activeStep, goToStep, nextProject, prevProject, resumeModalOpen, soundMuted]);
 
   const logoStyle: CSSProperties = useMemo(() => {
     if (activeStep === 0) {
@@ -429,6 +447,16 @@ export default function PortfolioApp() {
 
         <button
           type="button"
+          onClick={toggleSound}
+          title={soundMuted ? 'เปิดเสียงเอฟเฟกต์ (Unmute)' : 'ปิดเสียงเอฟเฟกต์ (Mute)'}
+          aria-label={soundMuted ? 'Unmute sound effects' : 'Mute sound effects'}
+          className="p-2 rounded-full transition-all hover:scale-110 active:scale-95 focus:outline-none text-crimson dark:text-cream cursor-pointer"
+        >
+          {soundMuted ? <VolumeX className="w-5 h-5 opacity-60" /> : <Volume2 className="w-5 h-5" />}
+        </button>
+
+        <button
+          type="button"
           onClick={toggleTheme}
           title={isDark ? 'Switch to Day Mode' : 'Switch to Night Mode'}
           aria-label={isDark ? 'Switch to Day Mode' : 'Switch to Night Mode'}
@@ -465,8 +493,8 @@ export default function PortfolioApp() {
         ))}
       </aside>
 
-      {/* 5. พื้นที่สไลด์ทั้ง 7 หน้า */}
-      <main className="relative z-10 w-full h-full overflow-hidden">
+      {/* 5. พื้นที่สไลด์ทั้ง 7 หน้า (เปิด select-text เพื่อให้คลุมข้อความได้) */}
+      <main className="relative z-10 w-full h-full overflow-hidden select-text">
         {SECTIONS.map((sec, idx) => (
           <section
             key={sec.id}
