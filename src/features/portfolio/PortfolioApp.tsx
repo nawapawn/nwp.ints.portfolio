@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type PointerEvent, type SyntheticEvent } from 'react';
-import { Check, ChevronLeft, ChevronRight, Download, Maximize2, Moon, Phone, Sun, Volume2, VolumeX, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Download, Moon, Phone, Sun, Volume2, VolumeX, X } from 'lucide-react';
 import {
   EDUCATION,
   LOGO_GROUPS,
@@ -7,15 +7,16 @@ import {
   PROFILE,
   PROFILE_FALLBACKS,
   PROJECTS,
-  RESUME_SKILLS,
   SECTIONS,
   SKILL_CATEGORIES,
   type Lang,
   type ProjectItem,
 } from '@/data/portfolio';
 import { exportResumePdf } from '@/utils/pdfExport';
-import { playClickSound, playLampSound, playScrollSound, playSelectSound } from '@/utils/soundEffects';
+import { playClickSound, playLampSound, playLogoNote, playPdfSuccessSound, playScrollSound, playSelectSound } from '@/utils/soundEffects';
+import { MobileChrome } from '@features/portfolio/MobileChrome';
 import { PendantLamp } from '@features/portfolio/PendantLamp';
+import { ResumeSheet } from '@features/portfolio/ResumeSheet';
 
 /**
  * PortfolioApp — React Client Island หลักของหน้า Portfolio
@@ -51,6 +52,11 @@ export default function PortfolioApp() {
   const [phoneCopied, setPhoneCopied] = useState(false);
   const [pdfGenerating, setPdfGenerating] = useState(false);
   const [soundMuted, setSoundMuted] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [openSkillIdx, setOpenSkillIdx] = useState<number | null>(0);
+  const [activeMobileCharIdx, setActiveMobileCharIdx] = useState<number | null>(null);
+  const mobileCharTimerRef = useRef<number | null>(null);
+  const lastMobileCharIdxRef = useRef<number | null>(null);
   const lastSelectedTextRef = useRef('');
 
   // Refs สำหรับจัดการแอนิเมชันและ Touch Swipe
@@ -380,6 +386,7 @@ export default function PortfolioApp() {
     setPdfGenerating(true);
     try {
       await exportResumePdf({ lang, profileImg, projects });
+      playPdfSuccessSound(soundMuted);
     } finally {
       setPdfGenerating(false);
     }
@@ -387,32 +394,72 @@ export default function PortfolioApp() {
 
   return (
     <div className="relative w-full h-full overflow-hidden select-none">
-      {/* 1. โลโก้ "Portfolio" */}
+      {/* 1. โลโก้ "Portfolio" (Desktop Only — บนมือถือใช้ MobileChrome + Hero แนวตั้ง) */}
       <div
         onClick={() => activeStep > 0 && goToStep(0)}
         style={logoStyle}
-        className={`fixed select-none ${activeStep > 0 ? 'logo-minimized cursor-pointer z-40' : 'z-20 pointer-events-auto'}`}
+        className={`hidden md:block fixed select-none ${activeStep > 0 ? 'logo-minimized cursor-pointer z-40' : 'z-20 pointer-events-auto'}`}
       >
         <h1
           id="portfolio-logo"
           aria-label="Portfolio"
+          onTouchMove={(e) => {
+            if (activeStep !== 0) return;
+            const touch = e.touches[0];
+            if (!touch) return;
+            const el = document.elementFromPoint(touch.clientX, touch.clientY) as HTMLElement | null;
+            const idxAttr = el?.getAttribute('data-logo-idx');
+            if (idxAttr === null || idxAttr === undefined) return;
+            const idx = Number(idxAttr);
+            if (!Number.isNaN(idx) && idx !== lastMobileCharIdxRef.current) {
+              lastMobileCharIdxRef.current = idx;
+              playLogoNote(idx, soundMuted);
+              setActiveMobileCharIdx(idx);
+              if (mobileCharTimerRef.current) window.clearTimeout(mobileCharTimerRef.current);
+              mobileCharTimerRef.current = window.setTimeout(() => setActiveMobileCharIdx(null), 420);
+            }
+          }}
+          onTouchEnd={() => {
+            lastMobileCharIdxRef.current = null;
+          }}
           className={`relative inline-flex items-baseline select-none leading-none whitespace-nowrap transition-all duration-700 ${
             activeStep === 0 ? 'p-3 sm:p-8 text-[clamp(52px,17vw,320px)] cursor-pointer' : 'text-[1.45rem] sm:text-[1.85rem]'
           }`}
         >
-          {LOGO_GROUPS.map((grp, gIdx) => (
-            <span key={gIdx} className={grp.top ? 'relative z-20' : 'relative z-10'}>
-              {grp.chars.map((ch, cIdx) => (
-                <span
-                  key={cIdx}
-                  style={ch.style}
-                  className={`${activeStep === 0 ? `typo-char ${grp.hoverCls}` : 'wiggle-char'} ${grp.baseCls}`}
-                >
-                  {ch.char}
-                </span>
-              ))}
-            </span>
-          ))}
+          {LOGO_GROUPS.map((grp, gIdx) => {
+            const startIdx = LOGO_GROUPS.slice(0, gIdx).reduce((sum, g) => sum + g.chars.length, 0);
+            return (
+              <span key={gIdx} className={grp.top ? 'relative z-20' : 'relative z-10'}>
+                {grp.chars.map((ch, cIdx) => {
+                  const charIdx = startIdx + cIdx;
+                  return (
+                    <span
+                      key={cIdx}
+                      data-logo-idx={charIdx}
+                      style={ch.style}
+                      onMouseEnter={() => {
+                        if (activeStep === 0) playLogoNote(charIdx, soundMuted);
+                      }}
+                      onPointerDown={(e) => {
+                        if (activeStep !== 0 || e.pointerType === 'mouse') return;
+                        e.stopPropagation();
+                        lastMobileCharIdxRef.current = charIdx;
+                        playLogoNote(charIdx, soundMuted);
+                        setActiveMobileCharIdx(charIdx);
+                        if (mobileCharTimerRef.current) window.clearTimeout(mobileCharTimerRef.current);
+                        mobileCharTimerRef.current = window.setTimeout(() => setActiveMobileCharIdx(null), 420);
+                      }}
+                      className={`${activeStep === 0 ? `typo-char ${grp.hoverCls}` : 'wiggle-char'} ${grp.baseCls} ${
+                        activeStep === 0 && activeMobileCharIdx === charIdx ? 'typo-char-active' : ''
+                      }`}
+                    >
+                      {ch.char}
+                    </span>
+                  );
+                })}
+              </span>
+            );
+          })}
         </h1>
       </div>
 
@@ -430,9 +477,9 @@ export default function PortfolioApp() {
         onStartCordDrag={startLampCordDrag}
       />
 
-      {/* 3. ปุ่มสลับภาษา & ธีมมุมขวาบน */}
+      {/* 3. ปุ่มสลับภาษา & ธีมมุมขวาบน (Desktop Only — บนมือถืออยู่ใน Drawer) */}
       <div
-        className={`fixed top-3.5 right-3.5 sm:top-5 sm:right-5 z-40 flex items-center gap-1.5 sm:gap-2 transition-all duration-1000 ease-out ${
+        className={`hidden md:flex fixed top-3.5 right-3.5 sm:top-5 sm:right-5 z-40 items-center gap-1.5 sm:gap-2 transition-all duration-1000 ease-out ${
           controlsVisible ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 translate-y-2 pointer-events-none'
         }`}
       >
@@ -466,10 +513,10 @@ export default function PortfolioApp() {
         </button>
       </div>
 
-      {/* 4. จุดบอกตำแหน่งสไลด์ด้านขวา */}
+      {/* 4. จุดบอกตำแหน่งสไลด์ด้านขวา (Desktop Only) */}
       <aside
         aria-label="Section progress"
-        className={`fixed right-1 sm:right-6 top-1/2 -translate-y-1/2 z-40 flex flex-col items-center gap-2.5 sm:gap-3.5 transition-all duration-1000 ease-out ${
+        className={`hidden md:flex fixed right-1 sm:right-6 top-1/2 -translate-y-1/2 z-40 flex-col items-center gap-2.5 sm:gap-3.5 transition-all duration-1000 ease-out ${
           controlsVisible ? 'opacity-100 translate-x-0 pointer-events-auto' : 'opacity-0 translate-x-3 pointer-events-none'
         }`}
       >
@@ -503,10 +550,68 @@ export default function PortfolioApp() {
               transform: `translate3d(0, ${(idx - activeStep) * 100}%, 0)`,
               transition: 'transform 0.85s cubic-bezier(0.22, 1, 0.36, 1)',
             }}
-            className="safe-section-scroll absolute inset-0 w-full h-full overflow-y-auto md:overflow-hidden flex flex-col justify-start sm:justify-center pl-4 pr-7 sm:px-14 md:px-24 lg:px-32 pt-14 sm:pt-16 pb-24 sm:pb-16 will-change-transform"
+            className="safe-section-scroll absolute inset-0 w-full h-full overflow-y-auto md:overflow-hidden flex flex-col justify-start md:justify-center px-4 sm:px-8 md:px-24 lg:px-32 pt-[calc(5.25rem+env(safe-area-inset-top))] pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pt-16 md:pb-16 will-change-transform"
           >
-            {/* STEP 0: HERO */}
-            {sec.type === 'hero' && <div className="w-full h-full pointer-events-none" />}
+            {/* STEP 0: HERO (แสดงเฉพาะโลโก้ Portfolio กลางจอทั้ง Desktop และ Mobile พร้อมเสียงโน้ต + เอฟเฟกต์เมื่อสัมผัสบนมือถือ) */}
+            {sec.type === 'hero' && (
+              <>
+                <div className="hidden md:block w-full h-full pointer-events-none" />
+                <div className="md:hidden w-full my-auto flex flex-col items-center justify-center text-center px-2 py-6">
+                  <div
+                    onTouchMove={(e) => {
+                      const touch = e.touches[0];
+                      if (!touch) return;
+                      const el = document.elementFromPoint(touch.clientX, touch.clientY) as HTMLElement | null;
+                      const idxAttr = el?.getAttribute('data-logo-idx');
+                      if (idxAttr === null || idxAttr === undefined) return;
+                      const idx = Number(idxAttr);
+                      if (!Number.isNaN(idx) && idx !== lastMobileCharIdxRef.current) {
+                        lastMobileCharIdxRef.current = idx;
+                        playLogoNote(idx, soundMuted);
+                        setActiveMobileCharIdx(idx);
+                        if (mobileCharTimerRef.current) window.clearTimeout(mobileCharTimerRef.current);
+                        mobileCharTimerRef.current = window.setTimeout(() => setActiveMobileCharIdx(null), 420);
+                      }
+                    }}
+                    onTouchEnd={() => {
+                      lastMobileCharIdxRef.current = null;
+                    }}
+                    className="inline-flex items-baseline leading-none text-[clamp(56px,18vw,84px)] select-none touch-pan-y"
+                  >
+                    {LOGO_GROUPS.map((grp, gIdx) => {
+                      const startIdx = LOGO_GROUPS.slice(0, gIdx).reduce((sum, g) => sum + g.chars.length, 0);
+                      return (
+                        <span key={gIdx} className={grp.top ? 'relative z-20' : 'relative z-10'}>
+                          {grp.chars.map((ch, cIdx) => {
+                            const charIdx = startIdx + cIdx;
+                            return (
+                              <span
+                                key={cIdx}
+                                data-logo-idx={charIdx}
+                                style={ch.style}
+                                onPointerDown={(e) => {
+                                  e.stopPropagation();
+                                  lastMobileCharIdxRef.current = charIdx;
+                                  playLogoNote(charIdx, soundMuted);
+                                  setActiveMobileCharIdx(charIdx);
+                                  if (mobileCharTimerRef.current) window.clearTimeout(mobileCharTimerRef.current);
+                                  mobileCharTimerRef.current = window.setTimeout(() => setActiveMobileCharIdx(null), 420);
+                                }}
+                                className={`typo-char ${grp.hoverCls} ${grp.baseCls} ${
+                                  activeMobileCharIdx === charIdx ? 'typo-char-active' : ''
+                                }`}
+                              >
+                                {ch.char}
+                              </span>
+                            );
+                          })}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
 
             {/* STEP 1: ABOUT ME */}
             {sec.type === 'about' && (
@@ -535,25 +640,23 @@ export default function PortfolioApp() {
                     </div>
                   </div>
 
-                  <div className="md:col-span-8 space-y-2.5 sm:space-y-3.5 font-sans">
-                    <div className="flex items-center gap-3.5 sm:gap-4 md:block">
-                      <div className="md:hidden group relative w-20 sm:w-24 aspect-[3/4] shrink-0 rounded-2xl overflow-hidden border border-roseborder dark:border-cream/35 bg-[#a7cdf6]">
+                  <div className="md:col-span-8 space-y-3 sm:space-y-3.5 font-sans">
+                    {/* Mobile: รูปโปรไฟล์อยู่ด้านบนกึ่งกลางตามแบบ */}
+                    <div className="flex flex-col items-center md:block">
+                      <div className="md:hidden group relative w-36 aspect-[3/4] mb-3 rounded-2xl overflow-hidden border border-roseborder dark:border-cream/35 bg-[#a7cdf6] shadow-sm">
                         <img src={profileImg} alt={`${PROFILE.nameEn} Profile Photo`} onError={onProfileImgError} className="w-full h-full object-cover object-top" />
-                        <label className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-full bg-cream/95 dark:bg-crimson/95 text-crimson dark:text-cream border border-roseborder/70 dark:border-cream/30 font-sans text-[9px] font-medium opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
+                        <label className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-full bg-cream/95 dark:bg-crimson/95 text-crimson dark:text-cream border border-roseborder/70 dark:border-cream/30 font-sans text-[10px] font-medium cursor-pointer">
                           <span>Edit</span>
                           <input type="file" accept="image/*" onChange={onProfileFileChange} className="hidden" />
                         </label>
                       </div>
-                      <div className="min-w-0 space-y-0.5 sm:space-y-1">
+                      <div className="w-full min-w-0 space-y-0.5 sm:space-y-1 text-left">
                         <div className="text-[10px] sm:text-xs uppercase tracking-wider text-skysoft font-semibold">
                           {lang === 'th' ? 'ข้อมูลส่วนตัว' : 'PROFILE INFORMATION'}
                         </div>
-                        <h3 className="font-serif text-xl sm:text-2xl md:text-[28px] font-semibold text-crimson dark:text-cream leading-tight">
+                        <h3 className="font-serif text-[clamp(22px,6vw,28px)] font-semibold text-crimson dark:text-cream leading-tight">
                           {lang === 'th' ? PROFILE.nameTh : PROFILE.nameEn}
                         </h3>
-                        <p className="md:hidden text-[11px] sm:text-xs font-medium text-crimson/75 dark:text-cream/75">
-                          {lang === 'th' ? 'วิทยาการคอมพิวเตอร์ • มหาวิทยาลัยแม่โจ้' : 'Computer Science • Maejo University'}
-                        </p>
                       </div>
                     </div>
 
@@ -636,7 +739,7 @@ export default function PortfolioApp() {
                       prevProject();
                     }}
                     aria-label="Previous project"
-                    className="hidden sm:flex items-center justify-center absolute left-1 md:left-4 top-1/2 -translate-y-1/2 z-40 w-9 h-9 md:w-10 md:h-10 rounded-full border border-roseborder dark:border-cream/40 bg-cream/90 dark:bg-crimson text-crimson dark:text-cream hover:scale-110 active:scale-95 transition cursor-pointer"
+                    className="flex items-center justify-center absolute left-1 md:left-4 top-1/2 -translate-y-1/2 z-40 w-11 h-11 md:w-10 md:h-10 rounded-full border border-roseborder dark:border-cream/40 bg-cream/90 dark:bg-crimson text-crimson dark:text-cream hover:scale-110 active:scale-95 transition cursor-pointer"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
@@ -648,7 +751,7 @@ export default function PortfolioApp() {
                       nextProject();
                     }}
                     aria-label="Next project"
-                    className="hidden sm:flex items-center justify-center absolute right-1 md:right-4 top-1/2 -translate-y-1/2 z-40 w-9 h-9 md:w-10 md:h-10 rounded-full border border-roseborder dark:border-cream/40 bg-cream/90 dark:bg-crimson text-crimson dark:text-cream hover:scale-110 active:scale-95 transition cursor-pointer"
+                    className="flex items-center justify-center absolute right-1 md:right-4 top-1/2 -translate-y-1/2 z-40 w-11 h-11 md:w-10 md:h-10 rounded-full border border-roseborder dark:border-cream/40 bg-cream/90 dark:bg-crimson text-crimson dark:text-cream hover:scale-110 active:scale-95 transition cursor-pointer"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
@@ -766,7 +869,26 @@ export default function PortfolioApp() {
                   </span>
                   <span className="text-crimson dark:text-cream font-serif">*</span>
                 </h2>
-                <div className="border-t border-b border-roseborder/80 dark:border-cream/25 divide-y divide-roseborder/70 dark:divide-cream/25">
+                {/* Mobile: Vertical Timeline */}
+                <div className="md:hidden relative pl-6 border-l-2 border-roseborder/80 dark:border-cream/30 space-y-6 my-2">
+                  {EDUCATION.map((edu) => (
+                    <div key={edu.institutionEn} className="relative">
+                      <span className="absolute -left-[29px] top-1.5 w-2.5 h-2.5 rounded-full bg-crimson dark:bg-cream ring-4 ring-cream dark:ring-crimson" />
+                      <div className="font-sans text-xs text-skysoft font-semibold">
+                        {lang === 'th' ? edu.periodTh : edu.periodEn}
+                      </div>
+                      <h3 className="mt-0.5 font-serif text-xl font-semibold text-crimson dark:text-cream leading-snug">
+                        {lang === 'th' ? edu.institutionTh : edu.institutionEn}
+                      </h3>
+                      <p className="mt-0.5 font-sans text-xs text-crimson/85 dark:text-cream/85">
+                        {lang === 'th' ? edu.programTh : edu.programEn}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop: Horizontal Grid (เดิม 100%) */}
+                <div className="hidden md:block border-t border-b border-roseborder/80 dark:border-cream/25 divide-y divide-roseborder/70 dark:divide-cream/25">
                   {EDUCATION.map((edu) => (
                     <div key={edu.institutionEn} className="py-3.5 sm:py-5 grid grid-cols-1 sm:grid-cols-12 gap-1 sm:gap-6 items-start">
                       <div className="sm:col-span-3 font-sans text-xs sm:text-sm text-skysoft font-medium">
@@ -803,7 +925,62 @@ export default function PortfolioApp() {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5 font-skill">
+                {/* Mobile: Accordion แบ่งหมวดหมู่เพื่อประหยัดพื้นที่ */}
+                <div className="md:hidden space-y-2 font-skill">
+                  {SKILL_CATEGORIES.map((group, gIdx) => {
+                    const isOpen = openSkillIdx === gIdx;
+                    const visibleItems = isOpen ? group.items : group.items.slice(0, 3);
+                    return (
+                      <div
+                        key={group.title}
+                        className="rounded-2xl border border-roseborder/80 dark:border-cream/30 bg-cream/70 dark:bg-cream/10 overflow-hidden"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setOpenSkillIdx(isOpen ? null : gIdx)}
+                          aria-expanded={isOpen}
+                          className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer"
+                        >
+                          <span className="text-[13px] font-semibold text-crimson dark:text-cream">
+                            {lang === 'th' ? group.titleTh : group.title}
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 text-[11px] text-crimson/75 dark:text-cream/80 shrink-0">
+                            <span>
+                              {group.items.length} {lang === 'th' ? 'เครื่องมือ' : 'tools'}
+                            </span>
+                            <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
+                          </span>
+                        </button>
+                        <div className="px-3.5 pb-3 flex flex-wrap gap-1.5">
+                          {visibleItems.map((skill) => (
+                            <div
+                              key={skill.name}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-roseborder/80 dark:border-cream/30 bg-cream dark:bg-cream/15 text-xs font-medium text-crimson dark:text-cream"
+                            >
+                              {skill.slug && (
+                                <img
+                                  src={`https://cdn.simpleicons.org/${skill.slug}${isDark ? '/fdfaf2' : ''}`}
+                                  alt={skill.name}
+                                  loading="lazy"
+                                  className="w-3.5 h-3.5 shrink-0 object-contain"
+                                />
+                              )}
+                              <span>{skill.name}</span>
+                            </div>
+                          ))}
+                          {!isOpen && group.items.length > 3 && (
+                            <span className="inline-flex items-center px-2 py-1 rounded-full text-[11px] font-medium text-skysoft">
+                              +{group.items.length - 3}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop: 3-Column Grid (เดิม 100%) */}
+                <div className="hidden md:grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5 font-skill">
                   {SKILL_CATEGORIES.map((group) => (
                     <div
                       key={group.title}
@@ -854,10 +1031,10 @@ export default function PortfolioApp() {
                   <span className="text-crimson dark:text-cream font-serif">*</span>
                 </h2>
 
-                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 sm:gap-3">
                   <a
                     href={`mailto:${PROFILE.email}`}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full border border-roseborder dark:border-cream/30 bg-cream/75 dark:bg-cream/10 font-sans text-xs sm:text-sm font-medium text-crimson dark:text-cream hover:scale-[1.01] transition"
+                    className="w-full sm:w-auto min-h-[48px] sm:min-h-0 inline-flex items-center gap-2.5 px-4 py-2 rounded-2xl sm:rounded-full border border-roseborder dark:border-cream/30 bg-cream/75 dark:bg-cream/10 font-sans text-xs sm:text-sm font-medium text-crimson dark:text-cream hover:scale-[1.01] transition"
                   >
                     <span>{PROFILE.email}</span>
                   </a>
@@ -865,7 +1042,7 @@ export default function PortfolioApp() {
                   <button
                     type="button"
                     onClick={copyPhoneNumber}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full border border-roseborder dark:border-cream/30 bg-cream/75 dark:bg-cream/10 font-sans text-xs sm:text-sm font-semibold text-crimson dark:text-cream hover:scale-[1.01] active:scale-95 transition cursor-pointer"
+                    className="w-full sm:w-auto min-h-[48px] sm:min-h-0 inline-flex items-center gap-2.5 px-4 py-2 rounded-2xl sm:rounded-full border border-roseborder dark:border-cream/30 bg-cream/75 dark:bg-cream/10 font-sans text-xs sm:text-sm font-semibold text-crimson dark:text-cream hover:scale-[1.01] active:scale-95 transition cursor-pointer"
                   >
                     {phoneCopied ? (
                       <Check className="w-4 h-4 text-emerald-700 dark:text-emerald-300" />
@@ -952,56 +1129,15 @@ export default function PortfolioApp() {
                       setResumeModalOpen(true);
                     }
                   }}
-                  className="group relative w-[245px] sm:w-[300px] md:w-[335px] aspect-[210/297] mx-auto rounded-lg border border-slate-200 bg-white text-[#1e293b] shadow-sm overflow-hidden flex flex-col font-resume cursor-pointer transition-all duration-300 hover:border-crimson hover:scale-[1.015]"
+                  className="group relative w-full max-w-[335px] sm:w-[300px] md:w-[335px] aspect-[210/297] mx-auto rounded-lg border border-slate-200 bg-white shadow-sm overflow-hidden cursor-pointer transition-all duration-300 hover:border-crimson hover:scale-[1.015]"
                 >
-                  <div className="w-full h-1.5 flex shrink-0">
-                    <div className="w-[68%] bg-crimson" />
-                    <div className="w-[32%] bg-skysoft" />
-                  </div>
-                  <div className="w-full bg-[#fdfaf2] border-b border-slate-200 px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-2 shrink-0">
-                    <div className="min-w-0 text-left space-y-0.5">
-                      <h3 className="text-xs sm:text-sm font-bold leading-tight truncate text-crimson">
-                        {lang === 'th' ? PROFILE.nameTh : PROFILE.nameEn}
-                      </h3>
-                      <p className="text-[7.5px] sm:text-[8.5px] font-semibold text-[#2563eb] truncate">{PROFILE.role}</p>
-                      <div className="pt-0.5 text-[5.6px] sm:text-[6.4px] text-slate-600 leading-[1.4]">
-                        <div>{`${PROFILE.email} • ${PROFILE.phoneDisplay} • ${PROFILE.locationShortEn}`}</div>
-                        <div className="text-[#2563eb] font-medium">{PROFILE.githubDisplay}</div>
-                      </div>
-                    </div>
-                    <img
-                      src={profileImg}
-                      alt={PROFILE.nameEn}
-                      crossOrigin="anonymous"
-                      onError={onProfileImgError}
-                      className="w-9 h-11 sm:w-10 sm:h-12 rounded-md border-2 border-white ring-1 ring-slate-200 object-cover object-top bg-[#a7cdf6] shrink-0"
-                    />
-                  </div>
-                  <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between text-left overflow-hidden bg-white text-[6.4px] sm:text-[7px]">
-                    <p className="font-sarabun text-slate-700 line-clamp-2">
-                      {lang === 'th' ? PROFILE.resumeSummaryTh : PROFILE.resumeSummaryEn}
-                    </p>
-                    <div className="space-y-1">
-                      {RESUME_SKILLS.slice(0, 4).map((sk) => (
-                        <div key={sk.label} className="truncate">
-                          <strong className="text-[#1e3a8a]">{sk.label}</strong> <span className="font-sarabun">{sk.value}</span>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="space-y-0.5">
-                      {projects.slice(0, 5).map((p) => (
-                        <div key={p.num} className="truncate font-bold text-[#1e3a8a]">
-                          • {p.title}
-                        </div>
-                      ))}
-                    </div>
-                    <div className="pt-0.5 flex items-center justify-end text-[6px] sm:text-[6.8px] text-[#2563eb] font-medium">
-                      <span className="inline-flex items-center gap-1 group-hover:underline">
-                        <Maximize2 className="w-2.5 h-2.5" />
-                        <span>{lang === 'th' ? 'คลิกเพื่อขยายเต็มจอ' : 'Click to Fit Screen'}</span>
-                      </span>
-                    </div>
-                  </div>
+                  <ResumeSheet
+                    variant="preview"
+                    lang={lang}
+                    profileImg={profileImg}
+                    projects={projects}
+                    onProfileImgError={onProfileImgError}
+                  />
                 </div>
               </div>
             )}
@@ -1019,89 +1155,46 @@ export default function PortfolioApp() {
           aria-label="Full Vertical A4 Resume View"
         >
           <div className="w-full max-w-[min(92vw,calc(86dvh*210/297))] flex items-center justify-between gap-2 mb-2 px-1">
-            <span className="font-sans text-xs font-semibold text-cream tracking-wide">Nawapawn_Inthisang_Resume.pdf (A4)</span>
-            <div className="flex items-center gap-2">
+            <span className="font-sans text-xs font-semibold text-cream tracking-wide truncate">
+              Nawapawn_Inthisang_Resume.pdf (A4)
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handleDownloadPdf}
                 disabled={pdfGenerating}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-cream text-crimson font-sans text-xs font-semibold hover:opacity-90 active:scale-95 disabled:opacity-60 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[38px] rounded-full bg-cream text-crimson font-sans text-xs font-semibold hover:opacity-90 active:scale-95 disabled:opacity-60 transition cursor-pointer whitespace-nowrap"
               >
-                <Download className="w-3.5 h-3.5" />
+                <Download className="w-3.5 h-3.5 shrink-0" />
                 <span>{pdfGenerating ? 'Generating PDF...' : 'Download PDF'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setResumeModalOpen(false)}
                 aria-label="Close A4 Resume preview"
-                className="p-1.5 rounded-full bg-cream/20 border border-cream/40 text-cream hover:bg-cream hover:text-crimson transition cursor-pointer"
+                className="p-2 rounded-full bg-cream/20 border border-cream/40 text-cream hover:bg-cream hover:text-crimson transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          <div className="w-[min(92vw,calc(86dvh*210/297))] aspect-[210/297] rounded-lg border border-slate-200 bg-white text-[#1e293b] shadow-2xl overflow-hidden flex flex-col font-resume">
-            <div className="w-full h-1.5 flex shrink-0">
-              <div className="w-[68%] bg-crimson" />
-              <div className="w-[32%] bg-skysoft" />
-            </div>
-            <div className="w-full bg-[#fdfaf2] border-b border-slate-200 px-5 py-2.5 sm:px-7 sm:py-3 flex items-center justify-between gap-4 shrink-0">
-              <div className="min-w-0 space-y-0.5">
-                <h3 className="text-base sm:text-lg md:text-xl font-bold leading-tight text-crimson">
-                  {lang === 'th' ? PROFILE.nameTh : PROFILE.nameEn}
-                </h3>
-                <p className="text-[10px] sm:text-[11px] font-semibold text-[#2563eb]">{PROFILE.role}</p>
-                <div className="pt-0.5 text-[8px] sm:text-[9px] text-slate-600 leading-snug">
-                  <div>{`${PROFILE.email} • ${PROFILE.phoneDisplay} • ${PROFILE.locationEn}`}</div>
-                  <a href={PROFILE.githubUrl} target="_blank" rel="noopener noreferrer" className="text-[#2563eb] font-medium hover:underline">
-                    {PROFILE.githubDisplay}
-                  </a>
-                </div>
-              </div>
-              <img src={profileImg} alt={PROFILE.nameEn} crossOrigin="anonymous" onError={onProfileImgError} className="w-12 h-[60px] sm:w-14 sm:h-[70px] rounded-lg border-2 border-white ring-1 ring-slate-200 object-cover object-top bg-[#a7cdf6] shrink-0" />
-            </div>
-            <div className="flex-1 px-5 py-2.5 sm:px-7 sm:py-3 flex flex-col justify-between overflow-hidden bg-white text-[9px] sm:text-[10px]">
-              <p className="font-sarabun text-slate-700">{lang === 'th' ? PROFILE.resumeSummaryTh : PROFILE.resumeSummaryEn}</p>
-              <div className="space-y-1">
-                {EDUCATION.map((edu) => (
-                  <div key={edu.institutionEn} className="flex justify-between">
-                    <span className="font-bold text-[#1e3a8a]">{lang === 'th' ? edu.programShortTh : edu.programEn}</span>
-                    <span className="text-[#2563eb]">{lang === 'th' ? edu.resumePeriodTh : edu.resumePeriodEn}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="grid grid-cols-[120px_1fr] gap-x-2 gap-y-0.5">
-                {RESUME_SKILLS.map((sk) => (
-                  <div key={sk.label} className="contents">
-                    <span className="font-bold text-[#1e3a8a]">{sk.label}</span>
-                    <span className="font-sarabun">{sk.value}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="space-y-1">
-                {projects.slice(0, 5).map((p) => (
-                  <div key={p.num}>
-                    <div className="flex justify-between font-bold text-[#1e3a8a]">
-                      <span>{p.title}</span>
-                      <span className="text-[8px] space-x-1">
-                        <a href={p.githubUrl} target="_blank" rel="noopener noreferrer" className="text-[#2563eb] hover:underline">GitHub↗</a>
-                        <a href={p.liveUrl} target="_blank" rel="noopener noreferrer" className="text-crimson hover:underline">Demo↗</a>
-                      </span>
-                    </div>
-                    <p className="font-sarabun text-slate-600 line-clamp-1">{lang === 'th' ? p.descTh : p.desc}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
+          <div className="w-[min(92vw,calc(86dvh*210/297))] aspect-[210/297] rounded-lg border border-slate-200 bg-white shadow-2xl overflow-hidden">
+            <ResumeSheet
+              variant="modal"
+              lang={lang}
+              profileImg={profileImg}
+              projects={projects}
+              onProfileImgError={onProfileImgError}
+            />
           </div>
         </div>
       )}
 
-      {/* 7. แถบเมนูนำทางด้านล่าง */}
+      {/* 7. แถบเมนูนำทางด้านล่าง (Desktop Only) */}
       <nav
         aria-label="Primary navigation"
-        className={`fixed bottom-1.5 sm:bottom-2.5 left-0 right-0 z-40 px-2.5 sm:px-8 pr-4 sm:pr-10 select-none transition-all duration-1000 ease-out ${
+        className={`hidden md:block fixed bottom-1.5 sm:bottom-2.5 left-0 right-0 z-40 px-2.5 sm:px-8 pr-4 sm:pr-10 select-none transition-all duration-1000 ease-out ${
           controlsVisible ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 translate-y-3 pointer-events-none'
         }`}
       >
@@ -1140,6 +1233,20 @@ export default function PortfolioApp() {
           ))}
         </ul>
       </nav>
+      {/* 8. Mobile-only Chrome (Header + 5-Tab Bottom Nav + Slide-Over Drawer) */}
+      <MobileChrome
+        activeStep={activeStep}
+        isDark={isDark}
+        lang={lang}
+        soundMuted={soundMuted}
+        drawerOpen={mobileDrawerOpen}
+        onSelectStep={goToStep}
+        onOpenDrawer={() => setMobileDrawerOpen(true)}
+        onCloseDrawer={() => setMobileDrawerOpen(false)}
+        onToggleLang={toggleLang}
+        onToggleSound={toggleSound}
+        onToggleTheme={toggleTheme}
+      />
     </div>
   );
 }

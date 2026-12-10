@@ -98,6 +98,23 @@ html.dark ::selection {
   }
 }
 
+/* เอฟเฟกต์สัมผัสตัวอักษรโลโก้บน Mobile ให้เด้งและเรืองแสงเหมือน Hover บน Desktop */
+.typo-script.typo-char-active {
+  color: #6389f2 !important;
+  text-shadow: 0 8px 24px rgba(99, 137, 242, 0.35);
+}
+.typo-serif.typo-char-active {
+  color: #940501 !important;
+  text-shadow: 0 8px 24px rgba(148, 5, 1, 0.25);
+}
+.dark .typo-serif.typo-char-active {
+  color: #fff9ed !important;
+  text-shadow: 0 8px 24px rgba(255, 249, 237, 0.35);
+}
+.typo-char.typo-char-active {
+  transform: translate(var(--tx), var(--ty)) rotate(var(--rot)) scale(1.08);
+}
+
 /* เวที 3D Perspective สำหรับ Laptop Carousel */
 .laptop-carousel-stage {
   perspective: 1450px;

@@ -45,7 +45,7 @@ export function PendantLamp({
           }}
           title={isDark ? 'ดึงสายโคมไฟเพื่อปิดไฟ (Day Mode)' : 'ดึงสายโคมไฟเพื่อเปิดไฟ (Night Mode)'}
           aria-label={isDark ? 'Turn Lamp Off' : 'Turn Lamp On'}
-          className="lamp-fixture-group group relative block w-[96px] h-[138px] sm:w-[120px] sm:h-[168px] focus:outline-none cursor-pointer touch-none"
+          className="lamp-fixture-group group relative block w-[74px] h-[106px] md:w-[120px] md:h-[168px] focus:outline-none cursor-pointer touch-none"
         >
           <svg viewBox="0 0 120 168" className="relative z-10 w-full h-full overflow-visible" fill="none">
             <defs>
