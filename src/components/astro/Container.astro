@@ -1,0 +1,13 @@
+---
+import { cn } from '@utils/cn';
+
+interface Props {
+  class?: string;
+}
+
+const { class: className } = Astro.props;
+---
+
+<div class={cn('mx-auto w-full max-w-[var(--container-max)] px-4 sm:px-6 lg:px-8', className)}>
+  <slot />
+</div>

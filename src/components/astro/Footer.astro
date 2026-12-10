@@ -1,0 +1,13 @@
+---
+import Container from '@components/astro/Container.astro';
+import { SITE_CONFIG } from '@/data/site';
+
+const year = new Date().getFullYear();
+---
+
+<footer class="border-t border-[var(--color-border)] bg-[var(--color-surface)] py-8">
+  <Container class="flex flex-col items-center justify-between gap-4 text-sm text-[var(--color-text-muted)] sm:flex-row">
+    <p>&copy; {year} {SITE_CONFIG.name}. All rights reserved.</p>
+    <p>Built with Astro, React, TypeScript &amp; Tailwind CSS v4</p>
+  </Container>
+</footer>

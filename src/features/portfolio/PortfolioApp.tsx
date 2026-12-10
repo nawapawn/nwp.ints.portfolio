@@ -1,0 +1,1117 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type PointerEvent, type SyntheticEvent } from 'react';
+import { Check, ChevronLeft, ChevronRight, Download, Maximize2, Moon, Phone, Sun, X } from 'lucide-react';
+import {
+  EDUCATION,
+  LOGO_GROUPS,
+  NAV_ITEMS,
+  PROFILE,
+  PROFILE_FALLBACKS,
+  PROJECTS,
+  RESUME_SKILLS,
+  SECTIONS,
+  SKILL_CATEGORIES,
+  type Lang,
+  type ProjectItem,
+} from '@/data/portfolio';
+import { exportResumePdf } from '@/utils/pdfExport';
+import { PendantLamp } from '@features/portfolio/PendantLamp';
+
+/**
+ * PortfolioApp — React Client Island หลักของหน้า Portfolio
+ * แปลงจาก Alpine.js เดิมมาเป็น React 19 + TypeScript Strict + Tailwind CSS v4
+ */
+export default function PortfolioApp() {
+  const [isDark, setIsDark] = useState(false);
+  const [lang, setLang] = useState<Lang>('en');
+  const [activeStep, setActiveStep] = useState(0);
+  const [projectIndex, setProjectIndex] = useState(0);
+  const [controlsVisible, setControlsVisible] = useState(false);
+  const [resumeModalOpen, setResumeModalOpen] = useState(false);
+
+  // สถานะโคมไฟดึงสาย
+  const [lampPulling, setLampPulling] = useState(false);
+  const [isLampDragging, setIsLampDragging] = useState(false);
+  const [lampDragY, setLampDragY] = useState(0);
+  const lampWasDraggedRef = useRef(false);
+
+  // สถานะ Parallax โลโก้หน้า Hero
+  const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
+  const [isPressed, setIsPressed] = useState(false);
+
+  // สถานะการลาก 3D Laptop Carousel
+  const [isCarouselDragging, setIsCarouselDragging] = useState(false);
+  const [carouselDragOffset, setCarouselDragOffset] = useState(0);
+  const carouselStartXRef = useRef(0);
+
+  // สถานะโปรเจกต์ รูปโปรไฟล์ คัดลอกเบอร์ และสร้าง PDF
+  const [projects, setProjects] = useState<ProjectItem[]>(PROJECTS);
+  const [profileImg, setProfileImg] = useState<string>(PROFILE_FALLBACKS[0] ?? '');
+  const profileFallbackIdxRef = useRef(0);
+  const [phoneCopied, setPhoneCopied] = useState(false);
+  const [pdfGenerating, setPdfGenerating] = useState(false);
+
+  // Refs สำหรับจัดการแอนิเมชันและ Touch Swipe
+  const isAnimatingRef = useRef(false);
+  const touchStartRef = useRef({ x: 0, y: 0 });
+  const phoneTimerRef = useRef<number | null>(null);
+
+  const currentProject = projects[projectIndex] ?? projects[0]!;
+
+  // ซิงก์คลาส `.dark` บน <html> และ localStorage
+  useEffect(() => {
+    const savedTheme = localStorage.getItem('portfolio_theme_dark');
+    if (savedTheme !== null) {
+      const dark = savedTheme === 'true';
+      setIsDark(dark);
+      document.documentElement.classList.toggle('dark', dark);
+    }
+
+    const savedLang = localStorage.getItem('portfolio_lang');
+    if (savedLang === 'th' || savedLang === 'en') setLang(savedLang);
+
+    const timer = window.setTimeout(() => setControlsVisible(true), 120);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setIsDark((prev) => {
+      const next = !prev;
+      document.documentElement.classList.toggle('dark', next);
+      localStorage.setItem('portfolio_theme_dark', String(next));
+      return next;
+    });
+  }, []);
+
+  const toggleLang = useCallback(() => {
+    setLang((prev) => {
+      const next: Lang = prev === 'en' ? 'th' : 'en';
+      localStorage.setItem('portfolio_lang', next);
+      return next;
+    });
+  }, []);
+
+  const playLampClickSound = useCallback((darkState: boolean) => {
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(darkState ? 920 : 1280, now);
+      osc.frequency.exponentialRampToValueAtTime(180, now + 0.032);
+      gain.gain.setValueAtTime(0.16, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.036);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.04);
+    } catch {
+      // ข้ามเงียบๆ หากเบราว์เซอร์บล็อกเสียง
+    }
+  }, []);
+
+  const pullLampSwitch = useCallback(() => {
+    setLampPulling(false);
+    requestAnimationFrame(() => setLampPulling(true));
+    playLampClickSound(isDark);
+    toggleTheme();
+    window.setTimeout(() => setLampPulling(false), 500);
+  }, [isDark, playLampClickSound, toggleTheme]);
+
+  const startLampCordDrag = useCallback(
+    (e: PointerEvent<SVGGElement>) => {
+      const startY = e.clientY;
+      let latestDragY = 0;
+      setIsLampDragging(true);
+      lampWasDraggedRef.current = false;
+      setLampDragY(0);
+
+      const onMove = (moveEvent: globalThis.PointerEvent) => {
+        const dy = moveEvent.clientY - startY;
+        if (dy > 3) lampWasDraggedRef.current = true;
+        latestDragY = Math.max(0, Math.min(26, dy * 0.72));
+        setLampDragY(latestDragY);
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        setIsLampDragging(false);
+        setLampDragY(0);
+        if (latestDragY >= 8 || !lampWasDraggedRef.current) {
+          pullLampSwitch();
+        }
+        window.setTimeout(() => {
+          lampWasDraggedRef.current = false;
+        }, 60);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    },
+    [pullLampSwitch]
+  );
+
+  const goToStep = useCallback((step: number) => {
+    setResumeModalOpen(false);
+    const clamped = Math.max(0, Math.min(SECTIONS.length - 1, step));
+    setActiveStep((prev) => {
+      if (clamped === prev || isAnimatingRef.current) return prev;
+      isAnimatingRef.current = true;
+      window.setTimeout(() => {
+        isAnimatingRef.current = false;
+      }, 700);
+      return clamped;
+    });
+  }, []);
+
+  const nextProject = useCallback(() => {
+    setProjectIndex((prev) => (prev + 1) % projects.length);
+  }, [projects.length]);
+
+  const prevProject = useCallback(() => {
+    setProjectIndex((prev) => (prev - 1 + projects.length) % projects.length);
+  }, [projects.length]);
+
+  // Global Event Listeners (Wheel, Touch, Keydown, Pointer)
+  useEffect(() => {
+    const onPointerMove = (e: globalThis.PointerEvent) => {
+      setMousePos({
+        x: (e.clientX / window.innerWidth) * 2 - 1,
+        y: (e.clientY / window.innerHeight) * 2 - 1,
+      });
+    };
+    const onPointerDown = (e: globalThis.PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && !target.closest('button, a, input, label, [role="button"], [role="switch"]')) {
+        setIsPressed(true);
+      }
+    };
+    const onPointerUp = () => setIsPressed(false);
+
+    const onWheel = (e: WheelEvent) => {
+      if (resumeModalOpen || isAnimatingRef.current || Math.abs(e.deltaY) < 24) return;
+      goToStep(activeStep + (e.deltaY > 0 ? 1 : -1));
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (resumeModalOpen || !e.touches.length) return;
+      touchStartRef.current = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY };
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (resumeModalOpen || !e.changedTouches.length) return;
+      const dy = e.changedTouches[0]!.clientY - touchStartRef.current.y;
+      const dx = e.changedTouches[0]!.clientX - touchStartRef.current.x;
+      if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 45) {
+        goToStep(activeStep + (dy < 0 ? 1 : -1));
+      }
+    };
+
+    const onKeydown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && resumeModalOpen) {
+        e.preventDefault();
+        setResumeModalOpen(false);
+        return;
+      }
+      if (resumeModalOpen) return;
+
+      if (e.key === 'ArrowDown' || e.key === 'PageDown') {
+        e.preventDefault();
+        goToStep(activeStep + 1);
+      } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
+        e.preventDefault();
+        goToStep(activeStep - 1);
+      } else if (activeStep === 2 && e.key === 'ArrowRight') {
+        e.preventDefault();
+        nextProject();
+      } else if (activeStep === 2 && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        prevProject();
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('wheel', onWheel, { passive: true });
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('keydown', onKeydown);
+
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('wheel', onWheel);
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('keydown', onKeydown);
+    };
+  }, [activeStep, goToStep, nextProject, prevProject, resumeModalOpen]);
+
+  const logoStyle: CSSProperties = useMemo(() => {
+    if (activeStep === 0) {
+      const offsetX = mousePos.x * (isPressed ? 26 : 14);
+      const offsetY = mousePos.y * (isPressed ? 20 : 10);
+      const scale = isPressed ? 0.96 : 1;
+      const transition = isPressed
+        ? 'transform 0.2s ease-out, top 0.8s cubic-bezier(0.22, 1, 0.36, 1), left 0.8s cubic-bezier(0.22, 1, 0.36, 1)'
+        : 'transform 0.65s cubic-bezier(0.16, 1, 0.3, 1), top 0.8s cubic-bezier(0.22, 1, 0.36, 1), left 0.8s cubic-bezier(0.22, 1, 0.36, 1)';
+      return {
+        top: '48%',
+        left: '50%',
+        transform: `translate3d(calc(-50% + ${offsetX}px), calc(-50% + ${offsetY}px), 0) scale(${scale})`,
+        transition,
+      };
+    }
+    return {
+      top: '14px',
+      left: '16px',
+      transform: 'translate3d(0, 0, 0) scale(1)',
+      transition: 'all 0.8s cubic-bezier(0.22, 1, 0.36, 1)',
+    };
+  }, [activeStep, isPressed, mousePos.x, mousePos.y]);
+
+  const getCircularOffset = (index: number) => {
+    const total = projects.length;
+    let diff = index - projectIndex;
+    while (diff > total / 2) diff -= total;
+    while (diff < -total / 2) diff += total;
+    return diff;
+  };
+
+  const getLaptopSlotStyle = (index: number): CSSProperties => {
+    const offset = getCircularOffset(index);
+    const dragShift = isCarouselDragging ? carouselDragOffset / 240 : 0;
+    const pos = offset + dragShift;
+    const absPos = Math.abs(pos);
+
+    if (absPos > 2.6) {
+      return {
+        opacity: 0,
+        pointerEvents: 'none',
+        transform: 'translate3d(-50%, -50%, -350px) scale(0.45)',
+        zIndex: 1,
+      };
+    }
+
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
+    const xSpacing = isMobile ? 155 : 295;
+    const translateX = pos * xSpacing;
+    const translateZ = -absPos * (isMobile ? 95 : 155);
+    const rotateY = Math.max(-34, Math.min(34, -pos * 24));
+    const scale = Math.max(0.55, 1 - absPos * 0.22);
+    const opacity = Math.max(0, 1 - Math.max(0, absPos - 0.85) * 0.65);
+    const zIndex = Math.round(30 - absPos * 10);
+
+    return {
+      transform: `translate3d(calc(-50% + ${translateX}px), -50%, ${translateZ}px) rotateY(${rotateY}deg) scale(${scale})`,
+      opacity,
+      zIndex,
+      pointerEvents: absPos < 1.6 ? 'auto' : 'none',
+    };
+  };
+
+  const onProfileImgError = (e: SyntheticEvent<HTMLImageElement>) => {
+    profileFallbackIdxRef.current += 1;
+    const nextFallback = PROFILE_FALLBACKS[profileFallbackIdxRef.current];
+    if (nextFallback) {
+      setProfileImg(nextFallback);
+      e.currentTarget.src = nextFallback;
+    } else {
+      e.currentTarget.onerror = null;
+    }
+  };
+
+  const onProfileFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') setProfileImg(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const onProjectImgError = (e: SyntheticEvent<HTMLImageElement>, proj: ProjectItem) => {
+    if (proj.customImg) {
+      setProjects((prev) => prev.map((p) => (p.num === proj.num ? { ...p, customImg: '' } : p)));
+      e.currentTarget.src = proj.previewImg;
+      return;
+    }
+    e.currentTarget.onerror = null;
+    e.currentTarget.src = `https://placehold.co/800x500/fdfaf2/940501?text=${encodeURIComponent(proj.title)}`;
+  };
+
+  const copyPhoneNumber = () => {
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(PROFILE.phoneRaw).catch(() => {});
+    }
+    setPhoneCopied(true);
+    if (phoneTimerRef.current) window.clearTimeout(phoneTimerRef.current);
+    phoneTimerRef.current = window.setTimeout(() => setPhoneCopied(false), 2200);
+  };
+
+  const handleDownloadPdf = async () => {
+    if (pdfGenerating) return;
+    setPdfGenerating(true);
+    try {
+      await exportResumePdf({ lang, profileImg, projects });
+    } finally {
+      setPdfGenerating(false);
+    }
+  };
+
+  return (
+    <div className="relative w-full h-full overflow-hidden select-none">
+      {/* 1. โลโก้ "Portfolio" */}
+      <div
+        onClick={() => activeStep > 0 && goToStep(0)}
+        style={logoStyle}
+        className={`fixed select-none ${activeStep > 0 ? 'logo-minimized cursor-pointer z-40' : 'z-20 pointer-events-auto'}`}
+      >
+        <h1
+          id="portfolio-logo"
+          aria-label="Portfolio"
+          className={`relative inline-flex items-baseline select-none leading-none whitespace-nowrap transition-all duration-700 ${
+            activeStep === 0 ? 'p-3 sm:p-8 text-[clamp(52px,17vw,320px)] cursor-pointer' : 'text-[1.45rem] sm:text-[1.85rem]'
+          }`}
+        >
+          {LOGO_GROUPS.map((grp, gIdx) => (
+            <span key={gIdx} className={grp.top ? 'relative z-20' : 'relative z-10'}>
+              {grp.chars.map((ch, cIdx) => (
+                <span
+                  key={cIdx}
+                  style={ch.style}
+                  className={`${activeStep === 0 ? `typo-char ${grp.hoverCls}` : 'wiggle-char'} ${grp.baseCls}`}
+                >
+                  {ch.char}
+                </span>
+              ))}
+            </span>
+          ))}
+        </h1>
+      </div>
+
+      {/* 2. โคมไฟแขวนแบบวินเทจ */}
+      <PendantLamp
+        isDark={isDark}
+        controlsVisible={controlsVisible}
+        lampPulling={lampPulling}
+        isLampDragging={isLampDragging}
+        lampDragY={lampDragY}
+        onLampClick={() => {
+          if (!lampWasDraggedRef.current) pullLampSwitch();
+        }}
+        onPullSwitch={pullLampSwitch}
+        onStartCordDrag={startLampCordDrag}
+      />
+
+      {/* 3. ปุ่มสลับภาษา & ธีมมุมขวาบน */}
+      <div
+        className={`fixed top-3.5 right-3.5 sm:top-5 sm:right-5 z-40 flex items-center gap-1.5 sm:gap-2 transition-all duration-1000 ease-out ${
+          controlsVisible ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 translate-y-2 pointer-events-none'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={toggleLang}
+          title={lang === 'en' ? 'แปลคำอธิบายเป็นภาษาไทย (TH)' : 'Switch descriptions to English (EN)'}
+          className="px-2.5 py-1 rounded-full border border-roseborder/80 dark:border-cream/35 bg-cream/85 dark:bg-cream/15 text-crimson dark:text-cream font-sans text-[11px] sm:text-xs font-semibold tracking-wide transition-all hover:scale-105 active:scale-95 focus:outline-none cursor-pointer"
+        >
+          {lang === 'en' ? 'TH' : 'EN'}
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleTheme}
+          title={isDark ? 'Switch to Day Mode' : 'Switch to Night Mode'}
+          aria-label={isDark ? 'Switch to Day Mode' : 'Switch to Night Mode'}
+          className="p-2 rounded-full transition-all hover:scale-110 active:scale-95 focus:outline-none text-crimson dark:text-cream cursor-pointer"
+        >
+          {isDark ? <Moon className="w-5 h-5" /> : <Sun className="w-5 h-5" />}
+        </button>
+      </div>
+
+      {/* 4. จุดบอกตำแหน่งสไลด์ด้านขวา */}
+      <aside
+        aria-label="Section progress"
+        className={`fixed right-1 sm:right-6 top-1/2 -translate-y-1/2 z-40 flex flex-col items-center gap-2.5 sm:gap-3.5 transition-all duration-1000 ease-out ${
+          controlsVisible ? 'opacity-100 translate-x-0 pointer-events-auto' : 'opacity-0 translate-x-3 pointer-events-none'
+        }`}
+      >
+        {SECTIONS.map((sec, idx) => (
+          <button
+            key={sec.id}
+            type="button"
+            onClick={() => goToStep(idx)}
+            title={sec.label}
+            aria-label={sec.label}
+            className="group relative flex items-center justify-center w-3.5 h-3.5 sm:w-4 sm:h-4 focus:outline-none cursor-pointer"
+          >
+            <span
+              className={`rounded-full transition-all duration-300 ${
+                activeStep === idx
+                  ? 'w-2 h-2 sm:w-2.5 sm:h-2.5 bg-crimson dark:bg-cream scale-110'
+                  : 'w-1.5 h-1.5 bg-roseborder dark:bg-cream/40 group-hover:bg-crimson/70 dark:group-hover:bg-cream/80 group-hover:scale-125'
+              }`}
+            />
+          </button>
+        ))}
+      </aside>
+
+      {/* 5. พื้นที่สไลด์ทั้ง 7 หน้า */}
+      <main className="relative z-10 w-full h-full overflow-hidden">
+        {SECTIONS.map((sec, idx) => (
+          <section
+            key={sec.id}
+            aria-hidden={activeStep !== idx}
+            style={{
+              transform: `translate3d(0, ${(idx - activeStep) * 100}%, 0)`,
+              transition: 'transform 0.85s cubic-bezier(0.22, 1, 0.36, 1)',
+            }}
+            className="safe-section-scroll absolute inset-0 w-full h-full overflow-y-auto md:overflow-hidden flex flex-col justify-start sm:justify-center pl-4 pr-7 sm:px-14 md:px-24 lg:px-32 pt-14 sm:pt-16 pb-24 sm:pb-16 will-change-transform"
+          >
+            {/* STEP 0: HERO */}
+            {sec.type === 'hero' && <div className="w-full h-full pointer-events-none" />}
+
+            {/* STEP 1: ABOUT ME */}
+            {sec.type === 'about' && (
+              <div className="w-full max-w-4xl mx-auto my-auto py-1">
+                <h2 className="font-serif text-[30px] sm:text-4xl md:text-5xl text-crimson dark:text-cream tracking-tight mb-3 sm:mb-6">
+                  <span className="text-skysoft font-normal">{sec.headingPrefix}</span>{' '}
+                  <span className="font-script text-crimson dark:text-cream text-4xl sm:text-5xl md:text-6xl ml-1">
+                    {sec.headingScript}
+                  </span>
+                  <span className="text-crimson dark:text-cream font-serif">*</span>
+                </h2>
+
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 sm:gap-6 md:gap-9 items-center">
+                  <div className="hidden md:flex md:col-span-4 justify-center">
+                    <div className="group relative w-48 aspect-[3/4] rounded-3xl overflow-hidden border border-roseborder dark:border-cream/35 bg-[#a7cdf6]">
+                      <img
+                        src={profileImg}
+                        alt={`${PROFILE.nameEn} Profile Photo`}
+                        onError={onProfileImgError}
+                        className="w-full h-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.03]"
+                      />
+                      <label className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-full bg-cream/95 dark:bg-crimson/95 text-crimson dark:text-cream border border-roseborder/70 dark:border-cream/30 font-sans text-[10px] font-medium opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity cursor-pointer">
+                        <span>Change</span>
+                        <input type="file" accept="image/*" onChange={onProfileFileChange} className="hidden" />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="md:col-span-8 space-y-2.5 sm:space-y-3.5 font-sans">
+                    <div className="flex items-center gap-3.5 sm:gap-4 md:block">
+                      <div className="md:hidden group relative w-20 sm:w-24 aspect-[3/4] shrink-0 rounded-2xl overflow-hidden border border-roseborder dark:border-cream/35 bg-[#a7cdf6]">
+                        <img src={profileImg} alt={`${PROFILE.nameEn} Profile Photo`} onError={onProfileImgError} className="w-full h-full object-cover object-top" />
+                        <label className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-full bg-cream/95 dark:bg-crimson/95 text-crimson dark:text-cream border border-roseborder/70 dark:border-cream/30 font-sans text-[9px] font-medium opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
+                          <span>Edit</span>
+                          <input type="file" accept="image/*" onChange={onProfileFileChange} className="hidden" />
+                        </label>
+                      </div>
+                      <div className="min-w-0 space-y-0.5 sm:space-y-1">
+                        <div className="text-[10px] sm:text-xs uppercase tracking-wider text-skysoft font-semibold">
+                          {lang === 'th' ? 'ข้อมูลส่วนตัว' : 'PROFILE INFORMATION'}
+                        </div>
+                        <h3 className="font-serif text-xl sm:text-2xl md:text-[28px] font-semibold text-crimson dark:text-cream leading-tight">
+                          {lang === 'th' ? PROFILE.nameTh : PROFILE.nameEn}
+                        </h3>
+                        <p className="md:hidden text-[11px] sm:text-xs font-medium text-crimson/75 dark:text-cream/75">
+                          {lang === 'th' ? 'วิทยาการคอมพิวเตอร์ • มหาวิทยาลัยแม่โจ้' : 'Computer Science • Maejo University'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <p className="text-xs sm:text-sm leading-relaxed text-crimson/85 dark:text-cream/85">
+                      {lang === 'th' ? PROFILE.bioTh : PROFILE.bioEn}
+                    </p>
+
+                    <div className="border-t border-roseborder/70 dark:border-cream/25 pt-2.5 sm:pt-3.5 grid grid-cols-2 gap-x-4 gap-y-2.5 sm:gap-4 text-xs sm:text-sm">
+                      <div>
+                        <div className="text-[9px] sm:text-[10px] uppercase tracking-wider text-skysoft font-semibold">
+                          {lang === 'th' ? 'มหาวิทยาลัย' : 'UNIVERSITY'}
+                        </div>
+                        <div className="font-medium text-crimson dark:text-cream leading-snug mt-0.5">
+                          {lang === 'th' ? 'มหาวิทยาลัยแม่โจ้ (CSMJU)' : 'Maejo University (CSMJU)'}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[9px] sm:text-[10px] uppercase tracking-wider text-skysoft font-semibold">
+                          {lang === 'th' ? 'ความเชี่ยวชาญ' : 'FOCUS'}
+                        </div>
+                        <div className="font-medium text-crimson dark:text-cream leading-snug mt-0.5">
+                          {lang === 'th' ? 'การพัฒนา Front-End และ UX/UI' : 'Front-End & UX/UI Development'}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[9px] sm:text-[10px] uppercase tracking-wider text-skysoft font-semibold">
+                          {lang === 'th' ? 'ที่อยู่' : 'LOCATION'}
+                        </div>
+                        <div className="font-medium text-crimson dark:text-cream leading-snug mt-0.5">
+                          {lang === 'th' ? PROFILE.locationTh : PROFILE.locationEn}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[9px] sm:text-[10px] uppercase tracking-wider text-skysoft font-semibold">GITHUB</div>
+                        <div className="font-medium text-crimson dark:text-cream leading-snug mt-0.5">{PROFILE.githubHandle}</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 2: SELECTED PROJECTS */}
+            {sec.type === 'projects' && (
+              <div className="w-full max-w-6xl mx-auto my-auto py-1">
+                <h2 className="font-serif text-[28px] sm:text-4xl md:text-5xl text-crimson dark:text-cream tracking-tight mb-1.5 sm:mb-3">
+                  <span className="text-skysoft font-normal">{sec.headingPrefix}</span>{' '}
+                  <span className="font-script text-crimson dark:text-cream text-4xl sm:text-5xl md:text-6xl ml-1">
+                    {sec.headingScript}
+                  </span>
+                  <span className="text-crimson dark:text-cream font-serif">*</span>
+                </h2>
+
+                <div
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    setIsCarouselDragging(true);
+                    carouselStartXRef.current = e.clientX;
+                    setCarouselDragOffset(0);
+                  }}
+                  onPointerMove={(e) => {
+                    e.stopPropagation();
+                    if (isCarouselDragging) setCarouselDragOffset(e.clientX - carouselStartXRef.current);
+                  }}
+                  onPointerUp={(e) => {
+                    e.stopPropagation();
+                    if (!isCarouselDragging) return;
+                    const dx = carouselDragOffset;
+                    setIsCarouselDragging(false);
+                    setCarouselDragOffset(0);
+                    if (dx < -45) nextProject();
+                    else if (dx > 45) prevProject();
+                  }}
+                  className="laptop-carousel-stage relative mx-auto w-full h-[175px] sm:h-[265px] md:h-[305px] flex items-center justify-center select-none overflow-hidden sm:overflow-visible rounded-xl sm:rounded-none"
+                >
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      prevProject();
+                    }}
+                    aria-label="Previous project"
+                    className="hidden sm:flex items-center justify-center absolute left-1 md:left-4 top-1/2 -translate-y-1/2 z-40 w-9 h-9 md:w-10 md:h-10 rounded-full border border-roseborder dark:border-cream/40 bg-cream/90 dark:bg-crimson text-crimson dark:text-cream hover:scale-110 active:scale-95 transition cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      nextProject();
+                    }}
+                    aria-label="Next project"
+                    className="hidden sm:flex items-center justify-center absolute right-1 md:right-4 top-1/2 -translate-y-1/2 z-40 w-9 h-9 md:w-10 md:h-10 rounded-full border border-roseborder dark:border-cream/40 bg-cream/90 dark:bg-crimson text-crimson dark:text-cream hover:scale-110 active:scale-95 transition cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+
+                  {projects.map((proj, pIdx) => (
+                    <div
+                      key={proj.num}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (Math.abs(carouselDragOffset) <= 8 && pIdx !== projectIndex) setProjectIndex(pIdx);
+                      }}
+                      style={getLaptopSlotStyle(pIdx)}
+                      className={`laptop-3d-slot w-[235px] sm:w-[370px] md:w-[435px] ${
+                        isCarouselDragging ? 'laptop-3d-dragging' : ''
+                      } ${getCircularOffset(pIdx) === 0 ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
+                    >
+                      <div className="relative w-full aspect-[3944/2564] select-none">
+                        <div
+                          style={{ width: '76.7123%', height: '76.6379%', top: '49.9863%', left: '50%', transform: 'translate(-50%,-50%)' }}
+                          className="absolute z-10 overflow-hidden bg-slate-100"
+                        >
+                          <img
+                            src={proj.customImg || proj.previewImg}
+                            alt={proj.title}
+                            loading={Math.abs(getCircularOffset(pIdx)) <= 1 ? 'eager' : 'lazy'}
+                            draggable={false}
+                            onError={(e) => onProjectImgError(e, proj)}
+                            className="w-full h-full object-cover object-top pointer-events-none"
+                          />
+                        </div>
+                        <img
+                          src="https://mockuphone.com/images/devices_picture/apple-macbookpro14-front.png"
+                          alt={`${proj.title} Laptop Mockup`}
+                          draggable={false}
+                          className="relative z-20 w-full h-full object-contain pointer-events-none"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="max-w-4xl mx-auto mt-2 sm:mt-3 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-baseline gap-2.5">
+                      <span className="font-serif italic text-lg sm:text-2xl text-skysoft font-semibold">{currentProject.num}</span>
+                      <span className="text-crimson/40 dark:text-cream/40 font-light">|</span>
+                      <h3 className="font-serif text-lg sm:text-2xl md:text-[26px] font-semibold text-crimson dark:text-cream tracking-tight">
+                        {currentProject.title}
+                      </h3>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {currentProject.tags.map((tag) => (
+                        <span key={tag} className="px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-sans font-medium bg-skysoft/25 text-crimson dark:text-cream border border-skysoft/50">
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <p className="font-sans text-xs sm:text-sm text-crimson/85 dark:text-cream/85 leading-relaxed">
+                    {lang === 'th' ? currentProject.descTh : currentProject.desc}
+                  </p>
+
+                  <div className="pt-1 sm:pt-1.5 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2">
+                      <a
+                        href={currentProject.githubUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-skysoft bg-cream/80 dark:bg-cream text-crimson font-sans text-xs sm:text-sm font-medium hover:scale-[1.02] transition"
+                      >
+                        <i className="devicon-github-original text-sm" />
+                        <span>GitHub ↗</span>
+                      </a>
+                      <a
+                        href={currentProject.liveUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-crimson dark:bg-cream text-cream dark:text-crimson font-sans text-xs sm:text-sm font-medium hover:opacity-90 transition"
+                      >
+                        <span>{lang === 'th' ? currentProject.liveLabelTh : currentProject.liveLabel}</span>
+                      </a>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 font-sans text-xs sm:text-sm">
+                      <span className="px-2.5 py-0.5 rounded-full bg-crimson dark:bg-cream text-cream dark:text-crimson text-xs font-semibold tabular-nums">
+                        {String(projectIndex + 1).padStart(2, '0')} / {String(projects.length).padStart(2, '0')}
+                      </span>
+                      <div className="hidden sm:flex items-center gap-1">
+                        {projects.map((p, pIdx) => (
+                          <button
+                            key={p.num}
+                            type="button"
+                            onClick={() => setProjectIndex(pIdx)}
+                            aria-label={`Project ${p.num}`}
+                            className={`rounded-full transition-all cursor-pointer ${
+                              projectIndex === pIdx ? 'w-2 h-2 bg-crimson dark:bg-cream' : 'w-1.5 h-1.5 bg-roseborder dark:bg-cream/40'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 3: EDUCATION */}
+            {sec.type === 'education' && (
+              <div className="w-full max-w-4xl mx-auto my-auto py-1">
+                <h2 className="font-serif text-[28px] sm:text-4xl md:text-5xl text-crimson dark:text-cream tracking-tight mb-3.5 sm:mb-5">
+                  <span className="text-skysoft font-normal">{sec.headingPrefix}</span>{' '}
+                  <span className="font-script text-crimson dark:text-cream text-4xl sm:text-5xl md:text-6xl ml-1">
+                    {sec.headingScript}
+                  </span>
+                  <span className="text-crimson dark:text-cream font-serif">*</span>
+                </h2>
+                <div className="border-t border-b border-roseborder/80 dark:border-cream/25 divide-y divide-roseborder/70 dark:divide-cream/25">
+                  {EDUCATION.map((edu) => (
+                    <div key={edu.institutionEn} className="py-3.5 sm:py-5 grid grid-cols-1 sm:grid-cols-12 gap-1 sm:gap-6 items-start">
+                      <div className="sm:col-span-3 font-sans text-xs sm:text-sm text-skysoft font-medium">
+                        {lang === 'th' ? edu.periodTh : edu.periodEn}
+                      </div>
+                      <div className="sm:col-span-5">
+                        <h3 className="font-serif text-lg sm:text-xl font-semibold text-crimson dark:text-cream">
+                          {lang === 'th' ? edu.institutionTh : edu.institutionEn}
+                        </h3>
+                      </div>
+                      <div className="sm:col-span-4 sm:text-right font-sans text-xs sm:text-sm text-crimson/85 dark:text-cream/85">
+                        {lang === 'th' ? edu.programTh : edu.programEn}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* STEP 4: SKILLS */}
+            {sec.type === 'skills' && (
+              <div className="w-full max-w-5xl mx-auto my-auto py-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3 sm:mb-5">
+                  <h2 className="inline-flex items-baseline flex-wrap gap-x-2 sm:gap-x-2.5 leading-none tracking-tight">
+                    <span className="font-editorial text-[30px] sm:text-[42px] md:text-[50px] font-medium text-skysoft leading-none">
+                      {sec.headingPrefix}
+                    </span>
+                    <span className="font-script text-[42px] sm:text-[56px] md:text-[66px] font-normal text-crimson dark:text-cream leading-[0.85] translate-y-[2px]">
+                      {sec.headingScript}
+                    </span>
+                  </h2>
+                  <span className="font-skill text-[10px] sm:text-[11px] uppercase tracking-[0.14em] text-crimson/85 dark:text-cream/85 font-semibold">
+                    {lang === 'th' ? 'ทักษะทางเทคนิคหลัก 7 หมวดหมู่' : '7 Core Technical Domains'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5 font-skill">
+                  {SKILL_CATEGORIES.map((group) => (
+                    <div
+                      key={group.title}
+                      className={`rounded-2xl border border-roseborder/80 dark:border-cream/30 bg-cream/65 dark:bg-cream/10 px-3.5 py-3 sm:px-4 sm:py-3.5 flex flex-col justify-between ${
+                        group.wide ? 'sm:col-span-2 lg:col-span-2' : ''
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2.5 mb-2.5">
+                        <h3 className="font-skill text-[13px] sm:text-[14px] font-semibold tracking-[0.01em] leading-[1.45] text-crimson dark:text-cream">
+                          {lang === 'th' ? group.titleTh : group.title}
+                        </h3>
+                        <span className="font-skill text-[10px] sm:text-[11px] text-crimson/80 dark:text-cream/85 font-medium tabular-nums shrink-0 pt-0.5">
+                          {group.items.length} {lang === 'th' ? 'เครื่องมือ' : 'tools'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 sm:gap-2">
+                        {group.items.map((skill) => (
+                          <div
+                            key={skill.name}
+                            className="inline-flex items-center gap-2 px-2.5 py-1.5 sm:px-3 sm:py-1.5 rounded-full border border-roseborder/80 dark:border-cream/30 bg-cream dark:bg-cream/15 font-skill text-[13px] sm:text-[14px] font-medium leading-[1.35] text-crimson dark:text-cream max-w-full"
+                          >
+                            {skill.slug && (
+                              <img
+                                src={`https://cdn.simpleicons.org/${skill.slug}${isDark ? '/fdfaf2' : ''}`}
+                                alt={skill.name}
+                                loading="lazy"
+                                className="w-[15px] h-[15px] shrink-0 object-contain"
+                              />
+                            )}
+                            <span className="truncate">{skill.name}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* STEP 5: CONTACT */}
+            {sec.type === 'contact' && (
+              <div className="w-full max-w-4xl mx-auto my-auto py-1">
+                <h2 className="font-serif text-[28px] sm:text-4xl md:text-5xl text-crimson dark:text-cream tracking-tight mb-3 sm:mb-5">
+                  <span className="text-skysoft font-normal">{sec.headingPrefix}</span>{' '}
+                  <span className="font-script text-crimson dark:text-cream text-4xl sm:text-5xl md:text-6xl ml-1">
+                    {sec.headingScript}
+                  </span>
+                  <span className="text-crimson dark:text-cream font-serif">*</span>
+                </h2>
+
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                  <a
+                    href={`mailto:${PROFILE.email}`}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full border border-roseborder dark:border-cream/30 bg-cream/75 dark:bg-cream/10 font-sans text-xs sm:text-sm font-medium text-crimson dark:text-cream hover:scale-[1.01] transition"
+                  >
+                    <span>{PROFILE.email}</span>
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={copyPhoneNumber}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full border border-roseborder dark:border-cream/30 bg-cream/75 dark:bg-cream/10 font-sans text-xs sm:text-sm font-semibold text-crimson dark:text-cream hover:scale-[1.01] active:scale-95 transition cursor-pointer"
+                  >
+                    {phoneCopied ? (
+                      <Check className="w-4 h-4 text-emerald-700 dark:text-emerald-300" />
+                    ) : (
+                      <Phone className="w-4 h-4 text-emerald-700 dark:text-emerald-300" />
+                    )}
+                    <span>
+                      {phoneCopied
+                        ? lang === 'th'
+                          ? `คัดลอกเบอร์ ${PROFILE.phoneDisplay} แล้ว!`
+                          : `Copied ${PROFILE.phoneDisplay}!`
+                        : PROFILE.phoneDisplay}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="mt-3 sm:mt-4 grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
+                  <a
+                    href={PROFILE.facebookUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-3 rounded-2xl border border-roseborder dark:border-cream/30 bg-cream/70 dark:bg-cream/10 px-3.5 py-2 sm:px-4 sm:py-2.5 hover:scale-[1.01] transition"
+                  >
+                    <div className="min-w-0 font-sans">
+                      <div className="text-[9px] sm:text-[10px] uppercase tracking-wider text-skysoft font-semibold">FACEBOOK</div>
+                      <div className="text-xs sm:text-sm font-medium text-crimson dark:text-cream truncate">{PROFILE.nameEn} ↗</div>
+                    </div>
+                  </a>
+                  <a
+                    href={PROFILE.instagramUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-3 rounded-2xl border border-roseborder dark:border-cream/30 bg-cream/70 dark:bg-cream/10 px-3.5 py-2 sm:px-4 sm:py-2.5 hover:scale-[1.01] transition"
+                  >
+                    <div className="min-w-0 font-sans">
+                      <div className="text-[9px] sm:text-[10px] uppercase tracking-wider text-skysoft font-semibold">INSTAGRAM</div>
+                      <div className="text-xs sm:text-sm font-medium text-crimson dark:text-cream truncate">{PROFILE.instagramHandle} ↗</div>
+                    </div>
+                  </a>
+                  <a
+                    href={PROFILE.githubUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-3 rounded-2xl border border-roseborder dark:border-cream/30 bg-cream/70 dark:bg-cream/10 px-3.5 py-2 sm:px-4 sm:py-2.5 hover:scale-[1.01] transition"
+                  >
+                    <i className="devicon-github-original text-xl text-crimson dark:text-cream shrink-0" />
+                    <div className="min-w-0 font-sans">
+                      <div className="text-[9px] sm:text-[10px] uppercase tracking-wider text-skysoft font-semibold">GITHUB</div>
+                      <div className="text-xs sm:text-sm font-medium text-crimson dark:text-cream truncate">{PROFILE.githubDisplay} ↗</div>
+                    </div>
+                  </a>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 6: RESUME PREVIEW & PDF */}
+            {sec.type === 'resume' && (
+              <div className="w-full max-w-4xl mx-auto my-auto py-1 flex flex-col items-center justify-center">
+                <div className="w-full max-w-[460px] flex items-center justify-between gap-2 mb-2.5 sm:mb-3">
+                  <h2 className="font-serif text-[24px] sm:text-3xl md:text-4xl text-crimson dark:text-cream tracking-tight leading-none">
+                    <span className="text-skysoft font-normal">{sec.headingPrefix}</span>{' '}
+                    <span className="font-script text-crimson dark:text-cream text-3xl sm:text-4xl ml-1">{sec.headingScript}</span>
+                    <span className="text-crimson dark:text-cream font-serif">*</span>
+                  </h2>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadPdf}
+                    disabled={pdfGenerating}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-crimson dark:bg-cream text-cream dark:text-crimson font-sans text-xs font-semibold hover:opacity-90 active:scale-95 disabled:opacity-60 transition cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 shrink-0" />
+                    <span>{pdfGenerating ? 'Generating PDF...' : 'Download PDF'}</span>
+                  </button>
+                </div>
+
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setResumeModalOpen(true)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setResumeModalOpen(true);
+                    }
+                  }}
+                  className="group relative w-[245px] sm:w-[300px] md:w-[335px] aspect-[210/297] mx-auto rounded-lg border border-slate-200 bg-white text-[#1e293b] shadow-sm overflow-hidden flex flex-col font-resume cursor-pointer transition-all duration-300 hover:border-crimson hover:scale-[1.015]"
+                >
+                  <div className="w-full h-1.5 flex shrink-0">
+                    <div className="w-[68%] bg-crimson" />
+                    <div className="w-[32%] bg-skysoft" />
+                  </div>
+                  <div className="w-full bg-[#fdfaf2] border-b border-slate-200 px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-2 shrink-0">
+                    <div className="min-w-0 text-left space-y-0.5">
+                      <h3 className="text-xs sm:text-sm font-bold leading-tight truncate text-crimson">
+                        {lang === 'th' ? PROFILE.nameTh : PROFILE.nameEn}
+                      </h3>
+                      <p className="text-[7.5px] sm:text-[8.5px] font-semibold text-[#2563eb] truncate">{PROFILE.role}</p>
+                      <div className="pt-0.5 text-[5.6px] sm:text-[6.4px] text-slate-600 leading-[1.4]">
+                        <div>{`${PROFILE.email} • ${PROFILE.phoneDisplay} • ${PROFILE.locationShortEn}`}</div>
+                        <div className="text-[#2563eb] font-medium">{PROFILE.githubDisplay}</div>
+                      </div>
+                    </div>
+                    <img
+                      src={profileImg}
+                      alt={PROFILE.nameEn}
+                      crossOrigin="anonymous"
+                      onError={onProfileImgError}
+                      className="w-9 h-11 sm:w-10 sm:h-12 rounded-md border-2 border-white ring-1 ring-slate-200 object-cover object-top bg-[#a7cdf6] shrink-0"
+                    />
+                  </div>
+                  <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between text-left overflow-hidden bg-white text-[6.4px] sm:text-[7px]">
+                    <p className="font-sarabun text-slate-700 line-clamp-2">
+                      {lang === 'th' ? PROFILE.resumeSummaryTh : PROFILE.resumeSummaryEn}
+                    </p>
+                    <div className="space-y-1">
+                      {RESUME_SKILLS.slice(0, 4).map((sk) => (
+                        <div key={sk.label} className="truncate">
+                          <strong className="text-[#1e3a8a]">{sk.label}</strong> <span className="font-sarabun">{sk.value}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="space-y-0.5">
+                      {projects.slice(0, 5).map((p) => (
+                        <div key={p.num} className="truncate font-bold text-[#1e3a8a]">
+                          • {p.title}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="pt-0.5 flex items-center justify-end text-[6px] sm:text-[6.8px] text-[#2563eb] font-medium">
+                      <span className="inline-flex items-center gap-1 group-hover:underline">
+                        <Maximize2 className="w-2.5 h-2.5" />
+                        <span>{lang === 'th' ? 'คลิกเพื่อขยายเต็มจอ' : 'Click to Fit Screen'}</span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
+        ))}
+      </main>
+
+      {/* 6. Modal ขยาย Resume เต็มจอ */}
+      {resumeModalOpen && (
+        <div
+          onClick={(e) => e.target === e.currentTarget && setResumeModalOpen(false)}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center p-2.5 sm:p-4 bg-crimson/55 dark:bg-black/75 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full Vertical A4 Resume View"
+        >
+          <div className="w-full max-w-[min(92vw,calc(86dvh*210/297))] flex items-center justify-between gap-2 mb-2 px-1">
+            <span className="font-sans text-xs font-semibold text-cream tracking-wide">Nawapawn_Inthisang_Resume.pdf (A4)</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                disabled={pdfGenerating}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-cream text-crimson font-sans text-xs font-semibold hover:opacity-90 active:scale-95 disabled:opacity-60 transition cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{pdfGenerating ? 'Generating PDF...' : 'Download PDF'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setResumeModalOpen(false)}
+                aria-label="Close A4 Resume preview"
+                className="p-1.5 rounded-full bg-cream/20 border border-cream/40 text-cream hover:bg-cream hover:text-crimson transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="w-[min(92vw,calc(86dvh*210/297))] aspect-[210/297] rounded-lg border border-slate-200 bg-white text-[#1e293b] shadow-2xl overflow-hidden flex flex-col font-resume">
+            <div className="w-full h-1.5 flex shrink-0">
+              <div className="w-[68%] bg-crimson" />
+              <div className="w-[32%] bg-skysoft" />
+            </div>
+            <div className="w-full bg-[#fdfaf2] border-b border-slate-200 px-5 py-2.5 sm:px-7 sm:py-3 flex items-center justify-between gap-4 shrink-0">
+              <div className="min-w-0 space-y-0.5">
+                <h3 className="text-base sm:text-lg md:text-xl font-bold leading-tight text-crimson">
+                  {lang === 'th' ? PROFILE.nameTh : PROFILE.nameEn}
+                </h3>
+                <p className="text-[10px] sm:text-[11px] font-semibold text-[#2563eb]">{PROFILE.role}</p>
+                <div className="pt-0.5 text-[8px] sm:text-[9px] text-slate-600 leading-snug">
+                  <div>{`${PROFILE.email} • ${PROFILE.phoneDisplay} • ${PROFILE.locationEn}`}</div>
+                  <a href={PROFILE.githubUrl} target="_blank" rel="noopener noreferrer" className="text-[#2563eb] font-medium hover:underline">
+                    {PROFILE.githubDisplay}
+                  </a>
+                </div>
+              </div>
+              <img src={profileImg} alt={PROFILE.nameEn} crossOrigin="anonymous" onError={onProfileImgError} className="w-12 h-[60px] sm:w-14 sm:h-[70px] rounded-lg border-2 border-white ring-1 ring-slate-200 object-cover object-top bg-[#a7cdf6] shrink-0" />
+            </div>
+            <div className="flex-1 px-5 py-2.5 sm:px-7 sm:py-3 flex flex-col justify-between overflow-hidden bg-white text-[9px] sm:text-[10px]">
+              <p className="font-sarabun text-slate-700">{lang === 'th' ? PROFILE.resumeSummaryTh : PROFILE.resumeSummaryEn}</p>
+              <div className="space-y-1">
+                {EDUCATION.map((edu) => (
+                  <div key={edu.institutionEn} className="flex justify-between">
+                    <span className="font-bold text-[#1e3a8a]">{lang === 'th' ? edu.programShortTh : edu.programEn}</span>
+                    <span className="text-[#2563eb]">{lang === 'th' ? edu.resumePeriodTh : edu.resumePeriodEn}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-[120px_1fr] gap-x-2 gap-y-0.5">
+                {RESUME_SKILLS.map((sk) => (
+                  <div key={sk.label} className="contents">
+                    <span className="font-bold text-[#1e3a8a]">{sk.label}</span>
+                    <span className="font-sarabun">{sk.value}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="space-y-1">
+                {projects.slice(0, 5).map((p) => (
+                  <div key={p.num}>
+                    <div className="flex justify-between font-bold text-[#1e3a8a]">
+                      <span>{p.title}</span>
+                      <span className="text-[8px] space-x-1">
+                        <a href={p.githubUrl} target="_blank" rel="noopener noreferrer" className="text-[#2563eb] hover:underline">GitHub↗</a>
+                        <a href={p.liveUrl} target="_blank" rel="noopener noreferrer" className="text-crimson hover:underline">Demo↗</a>
+                      </span>
+                    </div>
+                    <p className="font-sarabun text-slate-600 line-clamp-1">{lang === 'th' ? p.descTh : p.desc}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 7. แถบเมนูนำทางด้านล่าง */}
+      <nav
+        aria-label="Primary navigation"
+        className={`fixed bottom-1.5 sm:bottom-2.5 left-0 right-0 z-40 px-2.5 sm:px-8 pr-4 sm:pr-10 select-none transition-all duration-1000 ease-out ${
+          controlsVisible ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 translate-y-3 pointer-events-none'
+        }`}
+      >
+        <ul className="max-w-6xl mx-auto flex flex-wrap items-baseline justify-center sm:justify-end gap-x-3.5 sm:gap-x-6 gap-y-1">
+          {NAV_ITEMS.map((item) => (
+            <li key={item.label} className="relative">
+              <button
+                type="button"
+                onClick={() => goToStep(item.step)}
+                className={`font-dog leading-none transition-all duration-300 px-1 py-0.5 focus:outline-none whitespace-nowrap cursor-pointer ${
+                  activeStep === item.step
+                    ? 'text-xl sm:text-2xl text-crimson dark:text-cream font-semibold'
+                    : 'text-base sm:text-lg text-blue-700/80 dark:text-skysoft hover:text-crimson dark:hover:text-cream'
+                }`}
+              >
+                <span>{item.label}</span>
+                {item.action === 'resume' && (
+                  <svg
+                    className="pointer-events-none absolute -top-2.5 -left-2.5 w-[132%] h-[165%] text-crimson dark:text-cream overflow-visible"
+                    viewBox="0 0 110 46"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path d="M21 15.5 C36 10.5, 72 11.5, 95 23.5" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+                    <path
+                      d="M84 18.5 C64 11.5, 22 13.5, 16.5 23.5 C12 31.5, 31 38.5, 57 38.2 C82 37.9, 95 31.5, 90.5 23.5 C86.5 16.5, 63 12.2, 39 14.5"
+                      stroke="currentColor"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    </div>
+  );
+}

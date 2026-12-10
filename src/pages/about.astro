@@ -1,0 +1,21 @@
+---
+import PageLayout from '@layouts/PageLayout.astro';
+import Container from '@components/astro/Container.astro';
+import Section from '@components/astro/Section.astro';
+---
+
+<PageLayout title="About" description="Architecture principles behind this Astro + React starter.">
+  <Section>
+    <Container class="max-w-3xl space-y-4">
+      <h1 class="text-3xl font-bold tracking-tight text-[var(--color-text)] sm:text-4xl">About This Starter</h1>
+      <p class="leading-relaxed text-[var(--color-text-muted)]">
+        This starter uses Astro static rendering by default and hydrates React Islands selectively via
+        directives such as <code>client:load</code>, <code>client:idle</code>, and <code>client:visible</code>.
+      </p>
+      <p class="leading-relaxed text-[var(--color-text-muted)]">
+        Add optional libraries (such as Zustand, TanStack Query, React Hook Form, Zod, GSAP, or Lenis)
+        only when your specific project requirements call for them.
+      </p>
+    </Container>
+  </Section>
+</PageLayout>

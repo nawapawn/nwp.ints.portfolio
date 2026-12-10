@@ -1,0 +1,14 @@
+---
+import { cn } from '@utils/cn';
+
+interface Props {
+  id?: string;
+  class?: string;
+}
+
+const { id, class: className } = Astro.props;
+---
+
+<section id={id} class={cn('py-[var(--section-space-y)]', className)}>
+  <slot />
+</section>

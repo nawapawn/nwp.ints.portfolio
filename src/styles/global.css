@@ -1,0 +1,172 @@
+@import 'tailwindcss';
+@import './tokens.css';
+@import './themes.css';
+@import './animations.css';
+
+/* เปิดใช้ class-based dark mode สำหรับ Tailwind CSS v4 */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* กำหนดสีและฟอนต์เฉพาะของ Portfolio ใน Tailwind CSS v4 @theme */
+@theme {
+  --color-cream: #fdfaf2;
+  --color-crimson: #940501;
+  --color-skysoft: #6389f2;
+  --color-inkmuted: #8d8a86;
+  --color-roseborder: #e5bdb6;
+
+  --font-script: 'Pinyon Script', cursive;
+  --font-serif: 'Cormorant Garamond', 'Noto Sans Thai', Georgia, serif;
+  --font-editorial: 'Playfair Display', 'Cormorant Garamond', Georgia, serif;
+  --font-skill: 'Anuphan', 'DM Sans', 'Noto Sans Thai', sans-serif;
+  --font-resume: 'Prompt', 'Noto Sans Thai', 'DM Sans', sans-serif;
+  --font-sarabun: 'TH Sarabun New', 'Sarabun', 'Noto Sans Thai', sans-serif;
+  --font-sans: 'DM Sans', 'Noto Sans Thai', sans-serif;
+  --font-dog: 'iannnnn-DOG', 'iannnnnDOG', 'Patrick Hand', cursive;
+}
+
+/* ตั้งค่าพื้นฐานของหน้าเว็บและแอนิเมชันสลับธีม Day / Night */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background-color: #fdfaf2;
+  color: #940501;
+  transition: background-color 0.45s ease, color 0.45s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html.dark,
+html.dark body {
+  background-color: #940501;
+  color: #fdfaf2;
+}
+
+/* สีไฮไลต์ข้อความให้เข้ากับธีมปัจจุบัน */
+::selection {
+  background-color: #940501;
+  color: #fdfaf2;
+}
+html.dark ::selection {
+  background-color: #fdfaf2;
+  color: #940501;
+}
+
+/* แอนิเมชันขยับเบาๆ ของโลโก้เมื่อย่อไปอยู่มุมซ้ายบน */
+@keyframes charWiggle {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -1.5px, 0) rotate(var(--wrot, 4deg));
+  }
+}
+
+.logo-minimized .wiggle-char {
+  display: inline-block;
+  animation: charWiggle var(--dur, 2.6s) ease-in-out var(--del, 0s) infinite;
+  will-change: transform;
+}
+
+/* แอนิเมชันสปริงเมื่อนำเมาส์ชี้ตัวอักษรโลโก้ในหน้า Hero */
+.typo-char {
+  display: inline-block;
+  transition:
+    transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1),
+    color 0.35s ease,
+    text-shadow 0.35s ease;
+}
+
+@media (hover: hover) {
+  .typo-script:hover {
+    color: #6389f2 !important;
+    text-shadow: 0 8px 24px rgba(99, 137, 242, 0.35);
+  }
+  .typo-serif:hover {
+    color: #940501 !important;
+    text-shadow: 0 8px 24px rgba(148, 5, 1, 0.25);
+  }
+  .dark .typo-serif:hover {
+    color: #fff9ed !important;
+    text-shadow: 0 8px 24px rgba(255, 249, 237, 0.35);
+  }
+  .typo-char:hover {
+    transform: translate(var(--tx), var(--ty)) rotate(var(--rot)) scale(1.08);
+  }
+}
+
+/* เวที 3D Perspective สำหรับ Laptop Carousel */
+.laptop-carousel-stage {
+  perspective: 1450px;
+  transform-style: preserve-3d;
+  touch-action: pan-y;
+}
+
+.laptop-3d-slot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  will-change: transform, opacity, filter;
+  transition:
+    transform 0.68s cubic-bezier(0.22, 1.28, 0.36, 1),
+    opacity 0.5s ease,
+    filter 0.5s ease;
+}
+
+.laptop-3d-dragging {
+  transition: none !important;
+}
+
+/* แอนิเมชันดึงสายโคมไฟ */
+@keyframes lampCordPull {
+  0% {
+    transform: translateY(0);
+  }
+  35% {
+    transform: translateY(11px);
+  }
+  70% {
+    transform: translateY(-2.5px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+.lamp-cord-pulling {
+  animation: lampCordPull 0.48s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.lamp-cord-group {
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.lamp-fixture-group:hover .lamp-cord-group {
+  transform: translateY(3px);
+}
+
+.lamp-cord-dragging {
+  transition: none !important;
+}
+
+/* ซ่อน Scrollbar ของ Section แต่ยังเลื่อนได้บนหน้าจอเตี้ย */
+.safe-section-scroll::-webkit-scrollbar {
+  display: none;
+}
+.safe-section-scroll {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
